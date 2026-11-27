@@ -334,6 +334,7 @@
   .rec-stop-line{font-size:12px;color:var(--ink2);display:flex;gap:7px;align-items:baseline;padding:1px 0;}
   .rec-stop-line .r{font-weight:700;color:var(--pause-d);}
   .rec-stop-line .t{font-family:var(--mono);font-size:11px;color:var(--ink3);margin-left:auto;white-space:nowrap;}
+  .rec-stop-line .dq-fix{flex:none;align-self:center;padding:4px 10px;border:1px solid var(--line);border-radius:7px;background:var(--surface2);color:var(--ink2);font-family:var(--sans);font-size:11.5px;font-weight:800;}
   .rec-note{font-size:12px;color:var(--ink2);margin-top:8px;padding-top:8px;border-top:1px dashed var(--line);}
   .rec-del{font-size:12px;color:var(--ink3);background:none;padding:6px 0 0;font-weight:600;}
   .rec-del:active{color:var(--stop);}
@@ -4234,6 +4235,37 @@ async function saveQtyMiss(id, dk, input){
   toast(from ? `${r.machineId}　${qmDayLabel(from)} から ${qmDayLabel(dk)} に ${q.toLocaleString()}個 移しました（合計 ${recordTotalQty(r).toLocaleString()}個 のまま）`
              : `${r.machineId}　${qmDayLabel(dk)} の個数を ${q.toLocaleString()}個 にしました`, 'success');
 }
+/* 記録タブ：日ごとの個数を直す（何日も続いている作業・動いている作業でも直せる）。
+   その日に動いた時間から「全部動いた時の目安」を出し、大きく超える数は確かめてから入れる */
+async function editDayQty(id, dk){
+  const r0 = store.records.find(x=> x.id===id); if(!r0) return;
+  const c0 = (r0.dailyCounts||[]).find(x=> x.date===dk); if(!c0) return;
+  rememberRecById('qtyday:'+id, id);
+  const cur = c0.qty || 0;
+  const runMin = recRunMinOnDay(r0, new Date(dk + 'T00:00:00'));
+  const max = (r0.spm && r0.spp && runMin > 0) ? Math.round(runMin * r0.spm / r0.spp) : 0;
+  const a = await askWithInput(`${qmDayLabel(dk)} の個数を直す`,
+    `${r0.machineId}　${r0.partNo||''}\n今の個数：${cur.toLocaleString()}個` + (max ? `\nこの日の目安：全部動いて 約${max.toLocaleString()}個（動いた ${durLabel(runMin)}）` : ''),
+    '直す', 'やめる',
+    `<input type="number" id="dqVal" inputmode="numeric" min="0" placeholder="個" value="${cur}">`);
+  if(a.v !== 'ok'){ delete sheetBase['qtyday:'+id]; return; }
+  const v = String(a.val||'').trim();
+  if(!/^\d+$/.test(v)){ delete sheetBase['qtyday:'+id]; toast('個数を数字で入れてください（作っていない日は 0）','error'); return; }
+  const q = parseInt(v, 10);
+  if(q === cur){ delete sheetBase['qtyday:'+id]; return; }
+  if(max && q > max * 1.3){
+    const ok = await confirmDialog('多すぎませんか？',
+      `${qmDayLabel(dk)} は全部動いても 約${max.toLocaleString()}個 です。\n${q.toLocaleString()}個 で入れてよいですか？`, 'このまま入れる');
+    if(ok !== true){ delete sheetBase['qtyday:'+id]; return; }
+  }
+  const chk = await checkRecConflict('qtyday:'+id, id, (x, c)=> canonJson(x.dailyCounts||[])===canonJson(c.dailyCounts||[]) && canonJson(x.pendingDates||[])===canonJson(c.pendingDates||[]),
+    `${qmDayLabel(dk)} の個数 ${q.toLocaleString()}個`);
+  delete sheetBase['qtyday:'+id];
+  if(!chk.ok){ renderRecords(); return; }
+  setDayCounts(chk.cur, { [dk]: q });
+  save(); renderRecords(); renderSummary();
+  toast(`${chk.cur.machineId}　${qmDayLabel(dk)} の個数を ${cur.toLocaleString()}個 → ${q.toLocaleString()}個 に直しました`, 'success');
+}
 // 日ごとの個数をまとめて入れる（その日の「未入力」の印も外す）
 function setDayCounts(r, set){
   const at = nowIso();
@@ -4367,10 +4399,10 @@ function recCard(r){
       }).join('')}
     </div>` : '';
 
-  const dailyHtml = dc.length>1 || (dc.length>=1 && over) ? `
+  const dailyHtml = dc.length>1 || (dc.length>=1 && active) ? `
     <div class="rec-stops">
       <div class="sh-head">日別の生産個数（${dc.length}日）</div>
-      ${dc.map(d=>`<div class="rec-stop-line"><span class="r" style="color:#384a8f">${esc((d.date||'').replace(/-/g,'/'))}</span>${d.note?'<span>'+esc(d.note)+'</span>':''}<span class="t" style="color:var(--orange-d)">${(d.qty||0).toLocaleString()}個</span></div>`).join('')}
+      ${dc.map(d=>`<div class="rec-stop-line"><span class="r" style="color:#384a8f">${esc((d.date||'').replace(/-/g,'/'))}</span>${d.note?'<span>'+esc(d.note)+'</span>':''}<span class="t" style="color:var(--orange-d)">${(d.qty||0).toLocaleString()}個</span><button class="dq-fix" onclick="editDayQty('${esc(r.id)}','${esc(d.date||'')}')">直す</button></div>`).join('')}
     </div>` : '';
 
   return `
@@ -7650,7 +7682,7 @@ function setupOverlayDismiss(){
 
 /* ===== INIT ===== */
 /* ===== 自動アップデート確認（古いキャッシュのまま使い続けるのを防ぐ） ===== */
-const APP_VERSION = '2026-06-28.108';
+const APP_VERSION = '2026-06-28.109';
 let updateLatest = null;
 function showVerStatus(latest, err){
   const el = $('#verLatest'); if(!el) return;
