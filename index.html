@@ -759,6 +759,7 @@
   /* ── 予定（機械ごとの予定表＋プール） ── */
   .tab[data-tab=plan],.tab[data-tab=master]{display:none;}             /* 予定・品番はパソコンだけに出す */
   body.is-pc .tab[data-tab=plan],body.is-pc .tab[data-tab=master]{display:block;}
+  body.plan-see .tab[data-tab=plan],body.plan-can .tab[data-tab=master]{display:block;}   /* リンクで決めたスマホ：見るだけは予定だけ、編集できる端末は品番も */
   .plan-demo{display:flex;align-items:center;gap:8px 10px;flex-wrap:wrap;background:#eef4fc;border:1px solid #bcd3ef;border-radius:11px;
     padding:10px 13px;margin-bottom:11px;font-size:12.5px;color:#23538a;font-weight:600;line-height:1.55;}
   .plan-demo span{flex:1;min-width:240px;}
@@ -846,6 +847,8 @@
   .linkbtn{border:none;background:none;color:var(--blue);font-size:12px;font-weight:700;text-decoration:underline;padding:0;font-family:var(--sans);}
   .od-list{display:flex;flex-direction:column;gap:7px;}
   /* まとめて選ぶ（チェック・全選択） */
+  #page-plan.plan-ro #planAddBtn,#page-plan.plan-ro .kakou-btn,#page-plan.plan-ro .od-btns,#page-plan.plan-ro .bulk-bar,#page-plan.plan-ro .bulk-ck{display:none !important;}
+  .role-now{font-size:14px;font-weight:800;margin:4px 0 8px;}
   .bulk-bar{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;background:var(--surface2);border:1px solid var(--line);border-radius:11px;padding:8px 12px;margin:0 0 8px;grid-column:1/-1;}
   .bulk-bar{position:sticky;top:128px;z-index:6;box-shadow:0 3px 10px rgba(0,0,0,.08);}   /* 長い一覧でも上（見出しとタブの下）に残す */
   .bulk-bar label{display:flex;align-items:center;gap:7px;font-size:13.5px;font-weight:800;color:var(--ink);cursor:pointer;}
@@ -1218,6 +1221,12 @@
       <div class="add-row"><select id="newSdMachine" class="rec-filter"></select><input type="text" id="newSdLabel" placeholder="名称（例 お盆休み）"><button class="btn-add" onclick="addShutdown()">追加</button></div>
     </div>
     <div class="set-note">登録した期間は自動記録を作らず、日別集計でも「休業」として稼働率・平均から除外します（お盆・年末年始・メンテ等）。<br><b>時刻</b>は入れなくても大丈夫です（入れない時は1日中）。時刻を入れると、その時間だけ休止にします（その時間は稼働率に入れず、予定もその時間をよけて並べます）。</div>
+  </div>
+
+  <div class="card set-card">
+    <h3>🗓️ 予定の編集（この端末）</h3>
+    <div class="role-now" id="planRoleNow"></div>
+    <div class="set-note">予定を編集できるのは、パソコンと「予定を編集できるリンク」で開いた端末だけです。「見るだけのリンク」で開いたスマホは予定タブを見るだけ、リンクで開いていないスマホには予定タブは出ません。<br>リンクの最後が <b>?plan=pc</b>（パソコン）・<b>?plan=edit</b>（予定を編集できる）・<b>?plan=view</b>（見るだけ）で切り替わります。</div>
   </div>
 
   <div class="card set-card">
@@ -1621,6 +1630,7 @@ function bulkRefresh(kind){
   });
 }
 async function bulkRun(kind, fn){
+  if(kind !== 'master' && !canPlanEdit()){ planNeedEdit(); return; }   // 予定のまとめての操作は、予定を編集できる端末だけ
   const ids = [...bulkSel[kind]].filter(id=> bulkShown[kind].includes(id));
   if(!ids.length) return;
   const done = await window[fn](ids);
@@ -2420,6 +2430,7 @@ function trashWhere(o){
   return 'プール';
 }
 function trashRestoreOne(id){
+  if(!canPlanEdit()){ planNeedEdit(); return; }
   const o = restoreOrder(id); if(!o) return;
   kakouForgetDeleted([o]);
   save(); renderPlan();
@@ -6562,6 +6573,7 @@ let kakouBusy = false;
 // 「📄 加工指図更新」：覚えているファイルから読む。まだ無ければファイルを選ぶ（選んだファイルを覚える）
 async function kakouUpdate(){
   if(kakouBusy) return;
+  if(!canPlanEdit()){ planNeedEdit(); return; }
   const h = window.showOpenFilePicker ? await kakouGetHandle() : null;
   if(h){
     try{
@@ -6822,13 +6834,38 @@ function renderPlanEditBar(){
     ? `<span>✎ <b>編集中</b>：変更はまだ他の端末やスマホに出ません。終わったら「確定」を押してください。</span>
        <button class="btn-out" onclick="planCancelEdit()">✕ 取り消す</button>
        <button class="ver-btn" onclick="planCommitEdit()">✓ 確定（全端末に反映）</button>`
-    : `<span>予定表は見るだけです。並べ替え・追加・削除をするときは「編集する」を押してください。</span>
-       <button class="ver-btn" onclick="planStartEdit()">✎ 予定を編集する</button>`;
+    : canPlanEdit()
+    ? `<span>予定表は見るだけです。並べ替え・追加・削除をするときは「編集する」を押してください。</span>
+       <button class="ver-btn" onclick="planStartEdit()">✎ 予定を編集する</button>`
+    : `<span>👀 この端末は予定を<b>見るだけ</b>です（予定を変えるのはパソコンと、予定を編集できる端末だけ）。</span>`;
+  const pg = $('#page-plan'); if(pg) pg.classList.toggle('plan-ro', !canPlanEdit());
+  const rn = $('#planRoleNow'); if(rn) rn.textContent = planRoleText();
   const tab = document.querySelector('.tab[data-tab=plan]');
   if(tab) tab.classList.toggle('editing', planEdit);
 }
-function planNeedEdit(){ toast('変更するときは上の「✎ 予定を編集する」を押してください'); }
+function planNeedEdit(){ toast(canPlanEdit() ? '変更するときは上の「✎ 予定を編集する」を押してください' : 'この端末は予定を見るだけです'); }
+/* 予定を編集できる端末：パソコン（?plan=pc）・予定を編集できるリンク（?plan=edit）で開いた端末。
+   見るだけのリンク（?plan=view）で開いた端末と、リンクで決めていないスマホは見るだけ。
+   リンクで決めたことはこの端末に覚える（ホーム画面のアイコンから開いても同じ） */
+const PLAN_ROLE_KEY = 'genbaPlanRole';
+let planRole = (()=>{
+  let r = null;
+  try{ r = localStorage.getItem(PLAN_ROLE_KEY); }catch(e){}
+  const m = /[?&]plan=(pc|edit|view)\b/i.exec(location.search);
+  if(m){ r = m[1].toLowerCase(); try{ localStorage.setItem(PLAN_ROLE_KEY, r); }catch(e){} }
+  return (r === 'pc' || r === 'edit' || r === 'view') ? r : null;
+})();
+function canPlanEdit(){ return planRole ? planRole !== 'view' : isPC; }
+// 予定タブを出す端末：パソコンと、リンクで決めた端末（見るだけのリンクのスマホにも出す。リンクで決めていないスマホには出さない）
+document.body.classList.toggle('plan-see', !!planRole);
+document.body.classList.toggle('plan-can', !!planRole && canPlanEdit());
+try{ const rn = document.getElementById('planRoleNow'); if(rn) rn.textContent = planRoleText(); }catch(e){}
+function planRoleText(){
+  const who = planRole === 'pc' ? 'パソコン（リンクで指定）' : planRole === 'edit' ? '予定を編集できる端末（リンクで指定）' : planRole === 'view' ? '見るだけの端末（リンクで指定）' : isPC ? 'パソコン' : 'スマホ・タブレット';
+  return `この端末：${who} → ${canPlanEdit() ? '✎ 予定を編集できます' : planRole ? '👀 予定は見るだけです' : '予定タブは出しません'}`;
+}
 function planStartEdit(){
+  if(!canPlanEdit()){ planNeedEdit(); return; }
   planEdit = true; planDraftDel.clear();
   renderPlan();
   toast('編集モードにしました。終わったら「確定」を押してください');
@@ -7850,7 +7887,7 @@ function setupOverlayDismiss(){
 
 /* ===== INIT ===== */
 /* ===== 自動アップデート確認（古いキャッシュのまま使い続けるのを防ぐ） ===== */
-const APP_VERSION = '2026-06-28.113';
+const APP_VERSION = '2026-06-28.114';
 let updateLatest = null;
 function showVerStatus(latest, err){
   const el = $('#verLatest'); if(!el) return;
