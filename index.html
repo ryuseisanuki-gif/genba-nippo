@@ -600,6 +600,8 @@
   .sd-dates span{color:var(--ink3);font-weight:700;}
   .sd-pt{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;}
   .sd-pt input{flex:none;width:100%;box-sizing:border-box;}
+  .sd-quick{display:block;width:100%;margin-top:12px;padding:10px;border-radius:10px;border:1.5px dashed var(--line);background:transparent;color:var(--ink2);font-weight:800;font-size:13.5px;cursor:pointer;}
+  .sd-quick:hover{background:var(--surface2);}
   .qty-edit{width:100%;box-sizing:border-box;background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px 8px;margin-top:2px;font-family:var(--mono);font-size:16px;font-weight:700;color:var(--orange-d);text-align:center;}
   .qty-edit:focus{outline:none;border-color:var(--orange);}
   .qty-edit.missing{border:1.5px dashed var(--orange);background:#fff7ee;}
@@ -2971,8 +2973,36 @@ function renderStatus(){
         ${sdNow ? `<div class="workday-note" style="margin-bottom:12px"><span>🛌 この機械は<b>休止期間</b>です${sdNow.label?'（'+esc(sdNow.label)+'）':''}　${esc(sdText(sdNow))}<br>${sdNow.startAt ? 'この時間は日別集計の稼働率に入れません' : '自動記録は作らず、日別集計でも休業として扱います'}</span></div>` : ''}
         ${nx ? planNextCard(up) : ''}
         ${generic}
+        ${selectedMachineId ? `<button type="button" class="sd-quick" onclick="quickShutdown()">🛌 ${esc(selectedMachineId)} の休止期間を入れる</button>` : ''}
       </div>
     </div>`;
+}
+// 日報入力の待機中の画面から、選んでいる機械の休止期間を入れる（時刻は入れなくてもよい）
+async function quickShutdown(){
+  const mid = selectedMachineId; if(!mid) return;
+  const today = dateKey(nowDate());
+  let v = { from:today, ft:'', to:today, tt:'', label:'' };
+  for(;;){
+    const a = await askWithInput(`${mid} の休止期間`,
+      '休止する日を選んでください。時刻は入れなくても大丈夫です（入れない時は1日中）。',
+      '休止にする', 'やめる',
+      `<div style="flex:1;display:flex;flex-direction:column;gap:8px;min-width:0">
+        <div class="sd-dates" style="margin:0"><div class="sd-pt"><input type="date" id="cfSdFrom" value="${esc(v.from)}"><input type="time" id="cfSdFromT" value="${esc(v.ft)}"></div><span>〜</span><div class="sd-pt"><input type="date" id="cfSdTo" value="${esc(v.to)}"><input type="time" id="cfSdToT" value="${esc(v.tt)}"></div></div>
+        <input type="text" id="cfSdLabel" placeholder="名称（例 メンテ）" value="${esc(v.label)}" autocomplete="off">
+      </div>`);
+    if(a.v !== 'ok') return;
+    const x = a.vals || {};
+    v = { from:x.cfSdFrom||'', ft:x.cfSdFromT||'', to:x.cfSdTo||'', tt:x.cfSdToT||'', label:(x.cfSdLabel||'').trim() };
+    const rd = sdBuild(v.from, v.ft, v.to, v.tt);
+    if(rd.err){ toast(rd.err, 'error'); continue; }
+    const nsd = { id:'s'+nowMs().toString(36)+Math.random().toString(36).slice(2,5), label:v.label, machineId:mid };
+    sdSetFields(nsd, rd.v);
+    store.shutdowns = store.shutdowns || [];
+    store.shutdowns.push(nsd);
+    save(); renderShutdownSettings(); processAutoDaily(); refreshActiveViews();
+    toast(`${mid} を ${sdText(nsd)} 休止にしました（設定タブの「休止期間」で直せます）`, 'success');
+    return;
+  }
 }
 
 async function manualResume(){
@@ -3323,8 +3353,9 @@ function sdSplit(sd){
 }
 // 入力欄から休止期間を作る（p＝'newSd' か 'esd'）。時刻が両方空なら日付だけの形
 function sdReadInputs(p){
-  const from = $('#'+p+'From').value, to = $('#'+p+'To').value;
-  const ft = ($('#'+p+'FromT')||{}).value || '', tt = ($('#'+p+'ToT')||{}).value || '';
+  return sdBuild($('#'+p+'From').value, ($('#'+p+'FromT')||{}).value || '', $('#'+p+'To').value, ($('#'+p+'ToT')||{}).value || '');
+}
+function sdBuild(from, ft, to, tt){
   if(!from || !to) return { err:'開始日と終了日を入力してください' };
   if(!ft && !tt){ const f = (from<=to) ? from : to, t = (from<=to) ? to : from; return { v:{ from:f, to:t } }; }
   const a = from + 'T' + (ft || '00:00');
