@@ -2127,6 +2127,26 @@ function applyServerRecord(id, data){
   lastSynced[k] = js;
   return 1;
 }
+/* 他の端末で入れた個数などが、この端末に届かないままになることがあった
+   （スリープ・電波の切れ目で届かなかった分や、この端末が同じ記録を送っている途中に届いた変更は、手元に入れずに捨てていた。
+    作業中の記録は読み直していたが、終わった作業の個数は次に開き直すまで出なかった）。
+   そこで 1分ごと・画面に戻った時・電波が戻った時に「最近保存された記録」をサーバーから読み直して合わせる */
+let recCatchAt = 0, recCatchBusy = false;
+async function catchUpRecords(force){
+  if(!fbReady || !db || !initialSyncDone || navigator.onLine === false || recCatchBusy) return;
+  const now = nowMs();
+  if(!force && recCatchAt && now - recCatchAt < 55000) return;
+  recCatchBusy = true;
+  try{
+    const since = new Date((recCatchAt || now) - 15*60000).toISOString();   // 前に読み直した時から（時計のずれを見て15分前から）
+    const snap = await withTimeout(db.collection('records').where('savedAt','>=', since).get({ source:'server' }), 15000);
+    let n = 0;
+    snap.docs.forEach(d=>{ n += applyServerRecord(d.id, d.data()); });
+    if(n){ dataVer++; try{ localStorage.setItem(KEY, storeJson()); }catch(e){} refreshActiveViews(); }
+    recCatchAt = now;
+  }catch(e){ console.warn('catchUp', e); }
+  finally{ recCatchBusy = false; }
+}
 function recheckRecord(id){
   if(!fbReady || !db) return;
   db.collection('records').doc(id).get().then(d=>{
@@ -2258,7 +2278,11 @@ function pushRecordWrite(id){
     });
   };
   recInFlight[id] = (recInFlight[id] || 0) + 1;
-  recPushChain[id] = (recPushChain[id] || Promise.resolve()).then(run, run).finally(()=>{ recInFlight[id] = Math.max(0, (recInFlight[id] || 1) - 1); });
+  recPushChain[id] = (recPushChain[id] || Promise.resolve()).then(run, run).finally(()=>{
+    recInFlight[id] = Math.max(0, (recInFlight[id] || 1) - 1);
+    // 送っている間に届いた他の端末の変更は手元に入れていないので、送り終わったら読み直す
+    if(!recInFlight[id] && !(id in recPending)) recheckRecord(id);
+  });
 }
 // ボタンを押した時：最新を読み込み、押した時と状態が変わっていたら（他の端末で操作済み）知らせて止める
 let freshBusy = false;
@@ -3811,6 +3835,7 @@ function scheduleBoundaryTick(){
 }
 function tickBoundaries(){
   retryRecPending();                // ためてある記録を送り直す
+  catchUpRecords();                 // 他の端末で保存された記録の取りこぼしを拾う（1分ごと）
   if(!autoOk()) return;             // 最新の内容が届くまでは、休憩・日またぎ・片付けをしない
   const changed = processDayBoundaries();
   const brk = processBreaks();
@@ -7825,7 +7850,7 @@ function setupOverlayDismiss(){
 
 /* ===== INIT ===== */
 /* ===== 自動アップデート確認（古いキャッシュのまま使い続けるのを防ぐ） ===== */
-const APP_VERSION = '2026-06-28.112';
+const APP_VERSION = '2026-06-28.113';
 let updateLatest = null;
 function showVerStatus(latest, err){
   const el = $('#verLatest'); if(!el) return;
@@ -7952,13 +7977,14 @@ function init(){
     // 3分以上閉じていたら、作業中の記録を読み直してから自動の処理をする（スリープ中は届いていないことがある）
     if(!localOnly && hiddenAt && /*RAW*/Date.now() - hiddenAt > 180000){ resumeWait = true; showFreshWait(); resumeRefresh(); }
     hiddenAt = 0;
+    catchUpRecords(true);   // 見ていない間に他の端末で入れた個数などを読み直す
     tickBoundaries();
     scheduleBoundaryTick();
     clockTick();
   });
   window.addEventListener('pageshow', checkForUpdate);       // iOSの復帰（bfcache）対策
   window.addEventListener('focus', checkForUpdate);
-  window.addEventListener('online', ()=>{ checkForUpdate(); flushPendingDels(); retryRecPending(); if(resumeWait) resumeRefresh(); });   // 圏外から戻った時
+  window.addEventListener('online', ()=>{ checkForUpdate(); flushPendingDels(); retryRecPending(); catchUpRecords(true); if(resumeWait) resumeRefresh(); });   // 圏外から戻った時
 }
 init();
 </script>
