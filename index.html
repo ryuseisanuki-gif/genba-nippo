@@ -6790,10 +6790,15 @@ function planToastPlaced(o){
 // 「○○の予定に入れる」：その機械の空いている所（収まる隙間、無ければ最後の予定の後ろ）に入れる
 // プールから予定に入れる時：同じ材料の在庫があれば「在庫を使いますか？」（加工指図から入った受注など、注文の画面を開いていない物）
 // 戻り値 false＝予定に入れない（やめた・全部在庫でまかなって完了にした）
+/* 在庫の数は見ない（12/16〜）：在庫の管理は別の工場なので、予定タブの「在庫」の欄・受注の「在庫を使う」・
+   在庫の注文の「今の在庫／最大在庫」は出さない。在庫の注文（黄色のバー）は今までどおり作れる。
+   入れてあった在庫の数（settings/stockInfo）は消さずに残す（true を false にすれば元に戻る） */
+const STOCK_COUNT_OFF = true;
 function stockCandsFor(o){
   return stockNameList().filter(x=> (x.o.coilId || '') === (o.coilId || '') && stockCount(x.name).now > 0);
 }
 async function askUseStockOnPlace(o){
+  if(STOCK_COUNT_OFF) return true;
   if(!o || isStock(o) || o.useStock || o.noStock || o.startedAt || o.done) return true;
   const p = stockCandsFor(o)[0];
   if(!p) return true;
@@ -7330,6 +7335,7 @@ async function addStockManual(){
 }
 function renderPlanStock(){
   const wrap = $('#planStockWrap'); if(!wrap) return;
+  if(STOCK_COUNT_OFF){ wrap.hidden = true; return; }
   // 材料ごとに分けている時は、いま見ている機械のまとまりの材料（コイル）の在庫だけ出す（材料の決まっていない在庫はどこでも出す）
   const grp = coilAssigned() ? planGroupOf(planMachine) : null;
   const list = stockNameList().filter(x=> (isStock(x.o) || stockCount(x.name).made || stockItem(x.name).max || stockItem(x.name).adj) &&
@@ -7371,6 +7377,7 @@ function osAutoStockQty(){
 // 注文の画面（在庫）：その名前の今の在庫と最大在庫
 function osRenderStockInfo(){
   const el = $('#osStockInfo'); if(!el) return;
+  if(STOCK_COUNT_OFF){ el.innerHTML = ''; return; }
   const name = $('#osStockName').value.trim();
   if(!osStock || !name){ el.innerHTML = ''; return; }
   const c = stockCount(name);
@@ -7404,7 +7411,7 @@ function osUseCands(){
 function osUpdateUseOptions(){
   const box = $('#osUseBox'); if(!box) return;
   const sel = $('#osUseName'), cur = sel.value, curQty = $('#osUseQty').value;
-  const list = osStock ? [] : osUseCands();
+  const list = (osStock || STOCK_COUNT_OFF) ? [] : osUseCands();
   box.hidden = !list.length;
   sel.hidden = list.length <= 1 || osUseOff;   // 同じ材料の在庫が2つ以上ある時だけ選ぶ
   sel.innerHTML = '<option value="">（在庫は使わない）</option>' + list.map(x=>
@@ -7540,7 +7547,7 @@ function osRefresh(){
   if(tmp.qty > 0){
     const c = orderCalc(tmp, mId);
     h += `<br>目標時間 <b>約${planFmtHours(c.min)}</b>　見込み <b>${planFmtDays(c.need)}日</b>（止まらなければ ${planFmtDays(c.fast)}日）`;
-    if(osStock){
+    if(osStock && !STOCK_COUNT_OFF){
       let pend = 0;   // ほかに予定・作業中の同じ在庫
       (store.orders||[]).forEach(o=>{ if(isStock(o) && !o.done && o.id !== osId && stockNameOf(o) === part) pend += (o.qty || 0); });
       const sc = stockCount(part), mx = parseInt(($('#osStockMax')||{}).value) || null, after = sc.now + pend + tmp.qty;
@@ -7685,7 +7692,7 @@ function setupOverlayDismiss(){
 
 /* ===== INIT ===== */
 /* ===== 自動アップデート確認（古いキャッシュのまま使い続けるのを防ぐ） ===== */
-const APP_VERSION = '2026-06-28.110';
+const APP_VERSION = '2026-06-28.111';
 let updateLatest = null;
 function showVerStatus(latest, err){
   const el = $('#verLatest'); if(!el) return;
