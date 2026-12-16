@@ -551,6 +551,7 @@
   .sum-bar .seg.idle{background:var(--pause);}
   .sum-bar .seg.idlestop{background:repeating-linear-gradient(45deg,#b5790a,#b5790a 3px,#e6ad46 3px,#e6ad46 6px);}
   .sum-bar .seg.nowork{background:#b8c0cc;}
+  .sum-bar .seg.shut,.sum-legend i.shut{background:repeating-linear-gradient(45deg,#a9b4c6,#a9b4c6 3px,#d5dce8 3px,#d5dce8 6px);}
   .sum-bar .seg.idlerun,.sum-legend i.idlerun{background:repeating-linear-gradient(45deg,var(--run),var(--run) 3px,#7fcf9a 3px,#7fcf9a 6px);}
   #addStopChips .chip.run-chip{border-color:var(--run);color:var(--run);}
   #addStopChips .chip.run-chip.sel{background:var(--run);color:#fff;}
@@ -597,6 +598,8 @@
   .sd-dates{display:flex;align-items:center;gap:8px;margin-bottom:8px;}
   .sd-dates input{flex:1;background:var(--surface2);border:1px solid var(--line);border-radius:8px;padding:9px;font-size:14px;font-family:var(--mono);color:var(--ink);}
   .sd-dates span{color:var(--ink3);font-weight:700;}
+  .sd-pt{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;}
+  .sd-pt input{flex:none;width:100%;box-sizing:border-box;}
   .qty-edit{width:100%;box-sizing:border-box;background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px 8px;margin-top:2px;font-family:var(--mono);font-size:16px;font-weight:700;color:var(--orange-d);text-align:center;}
   .qty-edit:focus{outline:none;border-color:var(--orange);}
   .qty-edit.missing{border:1.5px dashed var(--orange);background:#fff7ee;}
@@ -1209,10 +1212,10 @@
     <h3>🛌 休止期間（稼働しない日）</h3>
     <div id="shutdownList"></div>
     <div class="sd-add">
-      <div class="sd-dates"><input type="date" id="newSdFrom"><span>〜</span><input type="date" id="newSdTo"></div>
+      <div class="sd-dates"><div class="sd-pt"><input type="date" id="newSdFrom"><input type="time" id="newSdFromT" title="始まりの時刻（入れなくてもよい）"></div><span>〜</span><div class="sd-pt"><input type="date" id="newSdTo"><input type="time" id="newSdToT" title="終わりの時刻（入れなくてもよい）"></div></div>
       <div class="add-row"><select id="newSdMachine" class="rec-filter"></select><input type="text" id="newSdLabel" placeholder="名称（例 お盆休み）"><button class="btn-add" onclick="addShutdown()">追加</button></div>
     </div>
-    <div class="set-note">登録した期間は自動記録を作らず、日別集計でも「休業」として稼働率・平均から除外します（お盆・年末年始・メンテ等）。</div>
+    <div class="set-note">登録した期間は自動記録を作らず、日別集計でも「休業」として稼働率・平均から除外します（お盆・年末年始・メンテ等）。<br><b>時刻</b>は入れなくても大丈夫です（入れない時は1日中）。時刻を入れると、その時間だけ休止にします（その時間は稼働率に入れず、予定もその時間をよけて並べます）。</div>
   </div>
 
   <div class="card set-card">
@@ -1377,7 +1380,7 @@
     <div class="grab"></div>
     <h3>休止期間の編集</h3>
     <p class="set-note" style="margin-top:-2px">一部の日だけ動かすことになったら、日付を縮めてください（例：終了日を早める）。<b>途中の日</b>だけ動かす場合は、この期間を縮めて残りの休みを新規で追加すると分割できます。</p>
-    <div class="sd-dates" style="margin-top:10px"><input type="date" id="esdFrom"><span>〜</span><input type="date" id="esdTo"></div>
+    <div class="sd-dates" style="margin-top:10px"><div class="sd-pt"><input type="date" id="esdFrom"><input type="time" id="esdFromT"></div><span>〜</span><div class="sd-pt"><input type="date" id="esdTo"><input type="time" id="esdToT"></div></div>
     <div class="add-row" style="margin-top:8px"><select id="esdMachine" class="rec-filter"></select><input type="text" id="esdLabel" placeholder="名称（任意）"></div>
     <div class="sheet-actions">
       <button class="b-cancel" onclick="closeEditSd()">キャンセル</button>
@@ -2672,7 +2675,7 @@ function renderMachineGrid(){
     const paused = stoppedFor(m.id);
     const over = overnightFor(m.id);
     const sel = m.id===selectedMachineId;
-    const sd = isShutdown(nowDate(), m.id);   // 休止期間（生産調整・メンテ等）
+    const sd = isShutdownAt(nowMs(), m.id);   // 休止期間（生産調整・メンテ等。時刻つきはその時間だけ）
     let tag = '';
     if(run) tag = `<span class="m-tag"><span class="d"></span>稼働中</span>`;
     else if(paused) tag = `<span class="m-tag pause"><span class="d"></span>停止中</span>`;
@@ -2960,12 +2963,12 @@ function renderStatus(){
     : `<div class="idle-msg">${msg}</div>
         <button class="btn-big btn-start" id="startBtn" ${ready?'':'disabled'} onclick="startJob()"><span class="ic">▶</span>開始</button>
         ${!ready?'<div class="lock-hint">機械の選択とバーコード読み取りで開始できます</div>':''}`;
-  const sdNow = selectedMachineId ? isShutdown(nowDate(), selectedMachineId) : null;
+  const sdNow = selectedMachineId ? isShutdownAt(nowMs(), selectedMachineId) : null;
   panel.innerHTML = `
     <div class="status idle">
       <div class="st-strip">${sdNow ? '🛌 休止期間' : '待機中'}</div>
       <div class="st-body">
-        ${sdNow ? `<div class="workday-note" style="margin-bottom:12px"><span>🛌 この機械は<b>休止期間</b>です${sdNow.label?'（'+esc(sdNow.label)+'）':''}　${esc(sdNow.from.replace(/-/g,'/'))}〜${esc(sdNow.to.replace(/-/g,'/'))}<br>自動記録は作らず、日別集計でも休業として扱います</span></div>` : ''}
+        ${sdNow ? `<div class="workday-note" style="margin-bottom:12px"><span>🛌 この機械は<b>休止期間</b>です${sdNow.label?'（'+esc(sdNow.label)+'）':''}　${esc(sdText(sdNow))}<br>${sdNow.startAt ? 'この時間は日別集計の稼働率に入れません' : '自動記録は作らず、日別集計でも休業として扱います'}</span></div>` : ''}
         ${nx ? planNextCard(up) : ''}
         ${generic}
       </div>
@@ -3036,10 +3039,10 @@ async function startJobInner(orderId){
   if(!selectedMachineId){ toast('機械を選んでください','error'); return; }
   if(!scan.partNo){ toast('バーコードを読み取ってください','error'); return; }
   // 休止期間の機械はうっかり開始しないように確認する
-  const sd = isShutdown(nowDate(), selectedMachineId);
+  const sd = isShutdownAt(nowMs(), selectedMachineId);
   if(sd){
     const ok = await confirmDialog('休止期間です',
-      `${selectedMachineId} は休止期間${sd.label?'（'+sd.label+'）':''}（${sd.from.replace(/-/g,'/')}〜${sd.to.replace(/-/g,'/')}）です。それでも作業を開始しますか？`, '開始する');
+      `${selectedMachineId} は休止期間${sd.label?'（'+sd.label+'）':''}（${sdText(sd)}）です。それでも作業を開始しますか？`, '開始する');
     if(!ok) return;
   }
   await freshRecords(selectedMachineId);   // 他の端末で始めた・終えた作業を先に読み込む
@@ -3263,9 +3266,77 @@ function processDayBoundaries(){
   if(changed) save();
   return changed;
 }
+/* 休止期間は2つの形：日付だけ（from/to＝その日まるごと）と、時刻つき（startAt/endAt＝'YYYY-MM-DDTHH:MM'）。
+   時刻つきは from/to を持たないので、前の版のアプリには見えない（前の版が1日中の休みと思い込まないように） */
+function sdRange(sd){
+  if(!sd) return null;
+  if(sd.startAt && sd.endAt){
+    const a = new Date(sd.startAt).getTime(), b = new Date(sd.endAt).getTime();
+    return (a < b) ? [a, b] : null;
+  }
+  if(sd.from && sd.to){
+    const e = new Date(sd.to + 'T00:00'); e.setDate(e.getDate() + 1);
+    return [new Date(sd.from + 'T00:00').getTime(), e.getTime()];
+  }
+  return null;
+}
+function sdListFor(machineId){
+  return (store.shutdowns||[]).filter(sd=> sd && (!sd.machineId || sd.machineId===machineId)).map(sd=> ({ sd, r:sdRange(sd) })).filter(x=> x.r);
+}
+// その日まるごと休止か（始業〜終業が全部休止期間に入っている）
 function isShutdown(dayDate, machineId){
-  const dk = dateKey(dayDate);
-  return (store.shutdowns||[]).find(sd => sd && sd.from && sd.to && sd.from<=dk && dk<=sd.to && (!sd.machineId || sd.machineId===machineId)) || null;
+  const ws = stdStart(dayDate).getTime(), we = stdEnd(dayDate).getTime();
+  const x = sdListFor(machineId).find(x=> x.r[0] <= ws && x.r[1] >= we);
+  return x ? x.sd : null;
+}
+// その時刻が休止期間か（日報入力の「休止」の表示・開始の確認）
+function isShutdownAt(t, machineId){
+  const x = sdListFor(machineId).find(x=> x.r[0] <= t && t < x.r[1]);
+  return x ? x.sd : null;
+}
+// その日の一部だけの休止（時刻つき）：始業〜終業の中の [始まり, 終わり]。まるごと休止の日は空
+function shutdownPartsOn(dayDate, machineId){
+  const ws = stdStart(dayDate).getTime(), we = stdEnd(dayDate).getTime();
+  const list = sdListFor(machineId);
+  if(list.some(x=> x.r[0] <= ws && x.r[1] >= we)) return [];
+  return list.filter(x=> x.r[0] < we && x.r[1] > ws).map(x=> [Math.max(x.r[0], ws), Math.min(x.r[1], we), x.sd]).sort((a,b)=> a[0]-b[0]);
+}
+// 休止期間の表示（例 2026/12/17 13:00 〜 16:55、2026/12/28 〜 2027/01/04）
+function sdText(sd){
+  const fd = v=> String(v||'').replace(/-/g,'/');
+  if(sd && sd.startAt && sd.endAt){
+    const sp = sdSplit(sd);
+    const a = fd(sp.from) + (sp.fromT ? ' ' + sp.fromT : '');
+    const b = (sp.to === sp.from && sp.toT ? '' : fd(sp.to) + (sp.toT ? ' ' : '')) + sp.toT;
+    return a + ' 〜 ' + b;
+  }
+  return fd(sd && sd.from) + ' 〜 ' + fd(sd && sd.to);
+}
+// 入力欄に出す形（日付・時刻。終わりが次の日の 0:00 なら、前の日の終わりまで＝時刻なし）
+function sdSplit(sd){
+  if(sd && sd.startAt && sd.endAt){
+    const [ad, at] = sd.startAt.split('T'); let [bd, bt] = sd.endAt.split('T');
+    if(bt === '00:00'){ const e = new Date(bd + 'T00:00'); e.setDate(e.getDate() - 1); bd = dateKey(e); bt = ''; }
+    return { from:ad, fromT: at === '00:00' ? '' : at, to:bd, toT:bt };
+  }
+  return { from:(sd && sd.from) || '', fromT:'', to:(sd && sd.to) || '', toT:'' };
+}
+// 入力欄から休止期間を作る（p＝'newSd' か 'esd'）。時刻が両方空なら日付だけの形
+function sdReadInputs(p){
+  const from = $('#'+p+'From').value, to = $('#'+p+'To').value;
+  const ft = ($('#'+p+'FromT')||{}).value || '', tt = ($('#'+p+'ToT')||{}).value || '';
+  if(!from || !to) return { err:'開始日と終了日を入力してください' };
+  if(!ft && !tt){ const f = (from<=to) ? from : to, t = (from<=to) ? to : from; return { v:{ from:f, to:t } }; }
+  const a = from + 'T' + (ft || '00:00');
+  let b;
+  if(tt) b = to + 'T' + tt;
+  else { const e = new Date(to + 'T00:00'); e.setDate(e.getDate() + 1); b = dateKey(e) + 'T00:00'; }
+  if(!(new Date(a).getTime() < new Date(b).getTime())) return { err:'終わりは始まりより後にしてください' };
+  return { v:{ startAt:a, endAt:b } };
+}
+function sdSetFields(sd, v){
+  delete sd.from; delete sd.to; delete sd.startAt; delete sd.endAt;
+  Object.assign(sd, v);
 }
 // その日その機械に実際の作業があったか（手動で始めた記録・個数入力がある）
 function machineDayHasWork(dayDate, machineId){
@@ -4502,6 +4573,7 @@ function machineDayStatesRaw(machineId, dayDate){
   const recs=store.records.filter(r=>r.machineId===machineId);
   const idles=idleNoteList(machineId).map(n=>({ fT:new Date(n.from).getTime(), tT:new Date(n.to).getTime(), reason:n.reason }));
   const idleR={};   // 分の番号 → 記録の無い時間に入れた理由
+  const sdParts=shutdownPartsOn(dayDate, machineId);   // 時刻つきの休止（その時間は数えない）
   const states=new Array(total);
   for(let i=0;i<total;i++){
     const t=wsT+i*60000;
@@ -4528,6 +4600,9 @@ function machineDayStatesRaw(machineId, dayDate){
       if(n){ s = n.reason===IDLE_NOWORK ? 'nowork' : n.reason===IDLE_RUN ? 'idlerun' : 'idlestop'; idleR[i] = n.reason; }
       else s = 'idle';
     }
+    if(sdParts.length && sdParts.some(p=> t>=p[0] && t<p[1]) && !(s==='run' && activeRec && activeRec.auto!==true)){
+      states[i]='shut'; continue;   // 休止の時間：手で始めた作業が動いていた分だけは数える
+    }
     if(inBreak(dayDate,t)){
       // 休憩中：動いていなければ休憩。動いていても「休憩停止から明示的に再開した後」だけ稼働(緑)にする
       if(s==='run'){
@@ -4546,16 +4621,17 @@ function machineDayStatesRaw(machineId, dayDate){
 // Compute one machine's stats for the given calendar day (休憩は停止として計上).
 function summaryFor(machineId, dayDate){
   const { states, total, idleR } = machineDayStates(machineId, dayDate);
-  let runMin=0, breakMin=0, remainCount=0, noWorkMin=0, idleMin=0, idleRunMin=0; const idleReasons={};
+  let runMin=0, breakMin=0, remainCount=0, noWorkMin=0, idleMin=0, idleRunMin=0, shutMin=0; const idleReasons={};
   states.forEach((s,i)=>{
     if(s==='run') runMin++;
     else if(s==='idlerun'){ runMin++; idleRunMin++; }   // 作業記録は無いが「作業中」と入れた時間＝動いている
     else if(s==='break') breakMin++; else if(s==='remain') remainCount++;
     else if(s==='nowork') noWorkMin++;
+    else if(s==='shut') shutMin++;
     else if(s==='idle') idleMin++;
     else if(s==='idlestop'){ const k = idleR[i] + '（作業記録なし）'; idleReasons[k] = (idleReasons[k]||0) + 1; }
   });
-  const elapsed = total - remainCount - noWorkMin;   // 「作業なし」の時間は数えない
+  const elapsed = total - remainCount - noWorkMin - shutMin;   // 「作業なし」・休止の時間は数えない
   const stopMin = Math.max(0, elapsed - runMin - breakMin);   // 止まっている（休憩を除く）
   const workWindow = Math.max(0, elapsed - breakMin);          // 実働可能時間（定時−休憩）
   const remain = remainCount;
@@ -4604,7 +4680,7 @@ function summaryFor(machineId, dayDate){
   });
   const target = (spm>0 && spp>0) ? Math.round(runMin * spm / spp) : null;
   Object.entries(idleReasons).forEach(([k, v])=>{ reasons[k] = (reasons[k]||0) + v; loggedStopMin += v; });
-  return { runMin, notRun: stopMin, breakMin, loggedStopMin:Math.round(loggedStopMin), remain, elapsed, workWindow, qty, cumQty, target, finishedCount, rate, reasons, noWorkMin, idleMin, idleRunMin };
+  return { runMin, notRun: stopMin, breakMin, loggedStopMin:Math.round(loggedStopMin), remain, elapsed, workWindow, qty, cumQty, target, finishedCount, rate, reasons, noWorkMin, idleMin, idleRunMin, shutMin };
 }
 
 // 実時刻ベースの帯グラフ用タイムライン（machineDayStates を run/stop/remain の帯に集約）
@@ -4816,12 +4892,12 @@ function renderSummary(){
     const rateCls = s.rate==null ? 'none' : (s.rate>=60 ? '' : 'low');
     const reasonKeys = Object.keys(s.reasons);
     const isIdleKey = k=> k.indexOf('（作業記録なし）')>=0;
-    const reasonsHtml = (reasonKeys.length || s.noWorkMin || s.idleRunMin) ? `
+    const reasonsHtml = (reasonKeys.length || s.noWorkMin || s.idleRunMin || s.shutMin) ? `
       <div class="sum-reasons"><span class="rh">記録された停止</span>${
         reasonKeys.map(k=> isIdleKey(k)
           ? `<span class="rr added" onclick="openIdleNotes('${esc(m.id)}','${esc(k.replace('（作業記録なし）',''))}')">${esc(k)} ${durLabel(Math.round(s.reasons[k]))} <span class="rr-edit">✎</span></span>`
           : `<span class="rr${k.indexOf('後から追加')>=0?' added':''}" onclick="openEditStops('${esc(m.id)}','${esc(k)}')">${esc(k)} ${durLabel(Math.round(s.reasons[k]))} <span class="rr-edit">✎</span></span>`).join('')
-      }${s.noWorkMin?`<span class="rr" onclick="openIdleNotes('${esc(m.id)}',IDLE_NOWORK)">作業なし ${durLabel(s.noWorkMin)}（数えない） <span class="rr-edit">✎</span></span>`:''}${s.idleRunMin?`<span class="rr" onclick="openIdleNotes('${esc(m.id)}',IDLE_RUN)">作業中（後から入れた） ${durLabel(s.idleRunMin)} <span class="rr-edit">✎</span></span>`:''}</div>` : '';
+      }${s.shutMin?`<span class="rr">🛌 休止 ${durLabel(s.shutMin)}（数えない）</span>`:''}${s.noWorkMin?`<span class="rr" onclick="openIdleNotes('${esc(m.id)}',IDLE_NOWORK)">作業なし ${durLabel(s.noWorkMin)}（数えない） <span class="rr-edit">✎</span></span>`:''}${s.idleRunMin?`<span class="rr" onclick="openIdleNotes('${esc(m.id)}',IDLE_RUN)">作業中（後から入れた） ${durLabel(s.idleRunMin)} <span class="rr-edit">✎</span></span>`:''}</div>` : '';
     const gapsHtml = idleGaps(m.id, d).map(g=> `<div class="idle-gap"><span>⚠ 作業記録の無い時間 ${g.label}（${durLabel(g.min)}）</span><button onclick="openAddStop('${esc(m.id)}','${g.from}','${g.to}')">理由を入れる</button></div>`).join('');
     return `
     <div class="sum-card">
@@ -4834,7 +4910,7 @@ function renderSummary(){
         ${summaryTimeline(m.id, d).map(seg=>`<div class="seg ${seg.state}" style="width:${seg.pct}%"></div>`).join('')}
       </div>
       <div class="sum-scale"><span>${stdStartLabel(d)}</span><span>${(()=>{const sc=stdFor(d);const mid=sc.sh*60+sc.sm+Math.round(stdMin(d)/2);return pad(Math.floor(mid/60))+':'+pad(mid%60);})()}</span><span>${stdEndLabel(d)}</span></div>
-      <div class="sum-legend"><span><i class="run"></i>動いている</span><span><i class="stop"></i>止まっている</span><span><i class="break"></i>休憩</span><span><i class="addstop"></i>後から追加</span>${s.noWorkMin?'<span><i class="nowork"></i>作業なし</span>':''}${s.idleRunMin?'<span><i class="idlerun"></i>作業中（後から）</span>':''}</div>
+      <div class="sum-legend"><span><i class="run"></i>動いている</span><span><i class="stop"></i>止まっている</span><span><i class="break"></i>休憩</span><span><i class="addstop"></i>後から追加</span>${s.shutMin?'<span><i class="shut"></i>休止</span>':''}${s.noWorkMin?'<span><i class="nowork"></i>作業なし</span>':''}${s.idleRunMin?'<span><i class="idlerun"></i>作業中（後から）</span>':''}</div>
       <div class="sum-stats">
         <div class="ss"><div class="lab"><span class="dot run"></span>動いている</div><div class="val run">${durLabel(s.runMin)}</div></div>
         <div class="ss"><div class="lab"><span class="dot stop"></span>止まっている</div><div class="val stop">${durLabel(s.notRun)}</div></div>
@@ -5568,29 +5644,32 @@ function renderShutdownSettings(){
   const sel=$('#newSdMachine');
   // 機械を選ばずに「全機械」で登録してしまう事故を防ぐため、先頭は空にして必ず選んでもらう
   if(sel){ const cur=sel.value; sel.innerHTML='<option value="">（機械を選ぶ）</option><option value="__ALL__">全機械（まとめて休業）</option>'+store.machines.map(m=>`<option value="${esc(m.id)}">${esc(m.id)}</option>`).join(''); if([...sel.options].some(o=>o.value===cur)) sel.value=cur; }
-  const list=(store.shutdowns||[]).slice().sort((a,b)=> a.from<b.from?1:-1);
+  const sk = sd=> sd.from || sd.startAt || '';
+  const list=(store.shutdowns||[]).filter(sd=> sdRange(sd)).sort((a,b)=> sk(a)<sk(b)?1:-1);
   if(!list.length){ el.innerHTML='<div class="set-note">休止期間は未登録です。下から追加してください。</div>'; return; }
   el.innerHTML=list.map(sd=>`<div class="mset">
-    <span class="mi-name" style="flex:1;cursor:pointer" onclick="openEditShutdown('${esc(sd.id)}')"><b>${sd.machineId?esc(sd.machineId):'全機械'}</b>　${esc((sd.from||'').replace(/-/g,'/'))} 〜 ${esc((sd.to||'').replace(/-/g,'/'))}${sd.label?'　'+esc(sd.label):''} <span style="opacity:.45">✎</span></span>
+    <span class="mi-name" style="flex:1;cursor:pointer" onclick="openEditShutdown('${esc(sd.id)}')"><b>${sd.machineId?esc(sd.machineId):'全機械'}</b>　${esc(sdText(sd))}${sd.label?'　'+esc(sd.label):''} <span style="opacity:.45">✎</span></span>
     <button class="x" onclick="deleteShutdown('${esc(sd.id)}')">✕</button>
   </div>`).join('');
 }
 async function addShutdown(){
-  const from=$('#newSdFrom').value, to=$('#newSdTo').value, label=$('#newSdLabel').value.trim();
+  const label=$('#newSdLabel').value.trim();
   const picked=($('#newSdMachine')||{}).value;
-  if(!from||!to){ toast('開始日と終了日を入力してください','error'); return; }
+  const rd = sdReadInputs('newSd');
+  if(rd.err){ toast(rd.err,'error'); return; }
   if(picked===''||picked==null){ toast('休止する機械を選んでください','error'); return; }
   const machineId = picked==='__ALL__' ? '' : picked;
-  const f=(from<=to)?from:to, t=(from<=to)?to:from;
+  const nsd = { id:'s'+nowMs().toString(36)+Math.random().toString(36).slice(2,5), label, machineId };
+  sdSetFields(nsd, rd.v);
   if(!machineId){   // 全機械はまず確認する
     const ok = await confirmDialog('全機械を休業にします',
-      `${store.machines.map(m=>m.id).join('・')} の全機械を ${f.replace(/-/g,'/')} 〜 ${t.replace(/-/g,'/')} 休業にします。1台だけの場合は機械を選び直してください。`, '全機械を休業にする', true);
+      `${store.machines.map(m=>m.id).join('・')} の全機械を ${sdText(nsd)} 休業にします。1台だけの場合は機械を選び直してください。`, '全機械を休業にする', true);
     if(!ok) return;
   }
   store.shutdowns=store.shutdowns||[];
-  store.shutdowns.push({ id:'s'+nowMs().toString(36)+Math.random().toString(36).slice(2,5), from:f, to:t, label, machineId });
+  store.shutdowns.push(nsd);
   save();
-  $('#newSdFrom').value=''; $('#newSdTo').value=''; $('#newSdLabel').value='';
+  $('#newSdFrom').value=''; $('#newSdTo').value=''; $('#newSdFromT').value=''; $('#newSdToT').value=''; $('#newSdLabel').value='';
   if($('#newSdMachine')) $('#newSdMachine').value='';
   renderShutdownSettings(); processAutoDaily(); refreshActiveViews();
   toast(`休止期間を追加しました（${machineId||'全機械'}）`,'success');
@@ -5607,16 +5686,17 @@ let editSdId = null;
 function openEditShutdown(id){
   const sd=(store.shutdowns||[]).find(s=>s.id===id); if(!sd) return;
   editSdId=id;
-  $('#esdFrom').value=sd.from||''; $('#esdTo').value=sd.to||''; $('#esdLabel').value=sd.label||'';
+  const sp=sdSplit(sd);
+  $('#esdFrom').value=sp.from; $('#esdTo').value=sp.to; $('#esdFromT').value=sp.fromT; $('#esdToT').value=sp.toT; $('#esdLabel').value=sd.label||'';
   const sel=$('#esdMachine'); sel.innerHTML='<option value="">全機械（まとめて休業）</option>'+store.machines.map(m=>`<option value="${esc(m.id)}">${esc(m.id)}</option>`).join(''); sel.value=sd.machineId||'';
   $('#editSdSheet').classList.add('active');
 }
 function closeEditSd(){ $('#editSdSheet').classList.remove('active'); }
 function saveEditSd(){
   const sd=(store.shutdowns||[]).find(s=>s.id===editSdId); if(!sd){ closeEditSd(); return; }
-  const from=$('#esdFrom').value, to=$('#esdTo').value;
-  if(!from||!to){ toast('開始日と終了日を入力してください','error'); return; }
-  sd.from=(from<=to)?from:to; sd.to=(from<=to)?to:from;
+  const rd = sdReadInputs('esd');
+  if(rd.err){ toast(rd.err,'error'); return; }
+  sdSetFields(sd, rd.v);
   sd.machineId=($('#esdMachine')||{}).value||''; sd.label=$('#esdLabel').value.trim();
   save(); closeEditSd(); renderShutdownSettings(); processAutoDaily(); refreshActiveViews();
   toast('休止期間を更新しました','success');
@@ -5852,11 +5932,23 @@ function isWorkNum(n, machineId){
   const d = numDate(n);
   return (planWorkMemo[k] = !offDay(d) && !isShutdown(d, machineId));
 }
+// その日の一部だけの休止（時刻つき）を、始業〜終業を 0〜1 にした位置で（予定はこの間をよけて並べる）
+function planBlocks(d, machineId){
+  const k = 'b|' + machineId + '|' + d;
+  if(k in planWorkMemo) return planWorkMemo[k];
+  const day = numDate(d), ws = stdStart(day).getTime(), we = stdEnd(day).getTime();
+  return (planWorkMemo[k] = shutdownPartsOn(day, machineId).map(p=> [(p[0]-ws)/(we-ws), (p[1]-ws)/(we-ws)]));
+}
 function posCmp(a, b){ return a.d !== b.d ? a.d - b.d : a.f - b.f; }
 function posNorm(p, machineId){
   let d = p.d, f = p.f || 0;
-  if(f >= 1 - 1e-6){ d++; f = 0; }
-  for(let i=0; i<400 && !isWorkNum(d, machineId); i++){ d++; f = 0; }
+  for(let i=0; i<800; i++){
+    if(f >= 1 - 1e-6){ d++; f = 0; }
+    if(!isWorkNum(d, machineId)){ d++; f = 0; continue; }
+    const b = planBlocks(d, machineId).find(x=> f >= x[0] - 1e-9 && f < x[1]);   // 休止の時間の中なら、その終わりへ
+    if(b){ f = b[1]; continue; }
+    break;
+  }
   return { d, f };
 }
 // p から need 日ぶん（動く日だけ数える）進める。end＝次の予定を始められる位置、last＝最後に作る日
@@ -5864,7 +5956,11 @@ function posAdvance(p, need, machineId){
   let { d, f } = posNorm(p, machineId), left = Math.max(0, need), last = d;
   for(let i=0; i<3000 && left > 1e-6; i++){
     if(!isWorkNum(d, machineId)){ d++; f = 0; continue; }
-    const take = Math.min(1 - f, left);
+    const bl = planBlocks(d, machineId);
+    const b = bl.find(x=> f >= x[0] - 1e-9 && f < x[1]);
+    if(b){ f = b[1]; if(f >= 1 - 1e-6){ d++; f = 0; } continue; }   // 休止の時間は飛ばす
+    const nb = bl.find(x=> x[0] > f);
+    const take = Math.min((nb ? nb[0] : 1) - f, left);
     left -= take; f += take; last = d;
     if(f >= 1 - 1e-6){ d++; f = 0; }
   }
@@ -5876,9 +5972,13 @@ function posLatest(dueKey, need, machineId){
   for(let i=0; i<400 && !isWorkNum(d, machineId); i++) d--;
   for(let i=0; i<3000 && left > 1e-6; i++){
     if(!isWorkNum(d, machineId)){ d--; f = 1; continue; }
-    const take = Math.min(f, left);
+    const bl = planBlocks(d, machineId);
+    const b = bl.find(x=> f > x[0] + 1e-9 && f <= x[1] + 1e-9);
+    if(b){ f = b[0]; if(f <= 1e-6){ d--; f = 1; } continue; }   // 休止の時間は飛ばす
+    const pb = bl.filter(x=> x[1] <= f + 1e-9).pop();
+    const take = Math.min(f - (pb ? pb[1] : 0), left);
     left -= take; f -= take;
-    if(left > 1e-6){ d--; f = 1; }
+    if(left > 1e-6 && !pb){ d--; f = 1; }
   }
   return { d, f };
 }
@@ -5914,10 +6014,12 @@ function planStats(){
       const ws = stdStart(d).getTime(), we = stdEnd(d).getTime();
       const br = BREAKS.map(b=>[ atHour(d,b.sh,b.sm).getTime(), atHour(d,b.eh,b.em).getTime() ]);
       const on = list.filter(x=> x.rs < we && x.re > ws);
+      const sdp = shutdownPartsOn(d, mid);
       let run = 0;
       for(let t=ws; t<we; t+=60000){
         if(br.some(b=> t>=b[0] && t<b[1])) continue;
         const x = on.find(x=> t>=x.rs && t<x.re);   // 日別集計と同じく、最初に当たった記録で判定
+        if(sdp.length && (!x || x.r.auto===true) && sdp.some(p=> t>=p[0] && t<p[1])) continue;   // 休止の時間
         if(x && !x.stops.some(s=> t>=s[0] && t<s[1])) run++;
       }
       let qty = 0; const parts = new Set();
@@ -7692,7 +7794,7 @@ function setupOverlayDismiss(){
 
 /* ===== INIT ===== */
 /* ===== 自動アップデート確認（古いキャッシュのまま使い続けるのを防ぐ） ===== */
-const APP_VERSION = '2026-06-28.111';
+const APP_VERSION = '2026-06-28.112';
 let updateLatest = null;
 function showVerStatus(latest, err){
   const el = $('#verLatest'); if(!el) return;
