@@ -831,6 +831,13 @@
   .plan-legend i.off{background:repeating-linear-gradient(45deg,#f1f3f6,#f1f3f6 3px,#dde2e9 3px,#dde2e9 6px);border:1px solid var(--line);}
   .pc-only{display:none;}
   body.can-drag .pc-only{display:inline;}
+  .touch-only{display:none;}
+  body:not(.can-drag) .touch-only{display:inline;}
+  /* スマホ：長押しで動かす */
+  [data-pd]{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;}
+  .pd-hold{outline:3px solid var(--blue);outline-offset:1px;opacity:.55;}
+  .pd-ghost{position:fixed;z-index:450;pointer-events:none;background:var(--blue);color:#fff;border-radius:9px;padding:7px 11px;
+    font-family:var(--mono);font-size:13px;font-weight:800;box-shadow:0 6px 18px rgba(0,0,0,.3);white-space:nowrap;transform:translate(-50%,-130%);}
   .pool-head{display:flex;align-items:center;gap:6px 10px;margin:18px 2px 9px;flex-wrap:wrap;}
   .pool-head .t{font-size:15px;font-weight:800;color:var(--ink);}
   .pool-head .s{font-size:12px;color:var(--ink3);font-weight:600;}
@@ -1159,6 +1166,7 @@
     <span><i class="stock"></i>在庫（受注なし）</span>
     <span><i class="off"></i>休み（土日祝・休止）</span>
     <span class="pc-only">🖱 ホイールで先の日付へ／カードを日付へドラッグで予定に入れる／バーをプールへドラッグで戻す／🗑️へドラッグで削除</span>
+    <span class="touch-only">👆 編集中は、バーやプールのカードを長押しすると動かせます（指を離した日に入ります。プールへ戻す・🗑️で削除も）</span>
   </div>
   <div class="pool-head">
     <span class="t">📥 プール</span>
@@ -6370,7 +6378,7 @@ function renderPlan(){
     const bars = lay.map(x=> planBarHtml(x, todayN)).join('');
     return `<div class="g-row${m.id===planMachine?' sel':''}">
       <div class="g-lab" onclick="setPlanMachine('${esc(m.id)}')"><b>${esc(m.id)}</b><small>空き ${numMD(free.d)}〜</small></div>
-      <div class="g-track" ondragover="planOver(event,'${esc(m.id)}')" ondragleave="planLeave(event)" ondrop="planDropTrack(event,'${esc(m.id)}')">${cells}${bars}</div>
+      <div class="g-track" data-mid="${esc(m.id)}" ondragover="planOver(event,'${esc(m.id)}')" ondragleave="planLeave(event)" ondrop="planDropTrack(event,'${esc(m.id)}')">${cells}${bars}</div>
     </div>`;
   }).join('');
   const wrap = $('#planGantt').parentNode;
@@ -6392,7 +6400,7 @@ function planBarHtml(x, todayN){
   const o = x.o, cls = (o.needsInput ? 'tbd' : isStock(o) ? 'stock' : !x.c.ok ? 'unk' : x.late ? 'late' : 'ok') + (o.startedAt ? ' running' : '');
   const tip = (o.needsInput ? '【残りの数量・納期が未入力（仮に1日分で表示）】\n' : '') + (isStock(o) ? '【在庫（受注が入ったら、予定の編集でバーを押して「受注」に変えられます）】\n' : '') + (x.over ? '【見込みを過ぎて作業中】\n' : '') + `${o.partNo}　${qtyLabel(o)}\n${numMDW(x.s.d)} 〜 ${numMDW(x.last)}\n${dueLabel(o)}${x.late?'（遅れる）':''}\n` +
     (x.c.ok ? `見込み${planFmtDays(x.c.need)}日（${x.c.sp.basis}）` : '速さ不明（1日で仮置き）');
-  const drag = (canDrag && planEdit) ? ` draggable="true" ondragstart="planDragStart(event,'${o.id}','bar')" ondragend="planDragEnd()"` : '';
+  const drag = (canDrag && planEdit) ? ` draggable="true" ondragstart="planDragStart(event,'${o.id}','bar')" ondragend="planDragEnd()"` : planEdit ? ` data-pd="bar" data-oid="${o.id}"` : '';
   return `<div class="g-bar ${cls}${x.last < todayN ? ' past' : ''}${planEdit?'':' locked'}" style="left:${l/planN*100}%;width:${(r-l)/planN*100}%" title="${esc(tip)}" onclick="${planEdit ? `openOrderSheet('${o.id}')` : 'planNeedEdit()'}"${drag}>` +
     `<b>${o.startedAt?'▶ ':''}${esc(o.partNo)}</b>` +
     (o.needsInput ? '<span>数量・納期を入力</span>'
@@ -6448,7 +6456,7 @@ function planCardHtml(o, fit, machineId){
       </div>
       ${fit.latest ? `<div class="oc-dl">開始期限 <b>${numMDW(fit.latest.d)}</b> まで</div>` : ''}`
     : `<div class="oc-dl">この品番の速さが分かりません。<br>「編集」で回転数を入れると計算できます。</div>`;
-  const drag = (canDrag && planEdit) ? ` draggable="true" ondragstart="planDragStart(event,'${o.id}','pool')" ondragend="planDragEnd()"` : '';
+  const drag = (canDrag && planEdit) ? ` draggable="true" ondragstart="planDragStart(event,'${o.id}','pool')" ondragend="planDragEnd()"` : planEdit ? ` data-pd="pool" data-oid="${o.id}"` : '';
   const pname = o.partName || partNameOf(o.partNo);
   return `<div class="oc st-${fit.st}"${drag}>
     <div class="oc-top">${planEdit ? bulkCk('pool', o.id) : ''}<span class="oc-part">${esc(o.partNo)}</span><span class="oc-basis">${c.ok ? esc(c.sp.basis) : ''}</span></div>
@@ -7372,6 +7380,103 @@ function planShowTip(x, y, html){
 }
 function planHideTip(){ const t = $('#planTip'); if(t) t.hidden = true; }
 
+/* ── スマホ：長押しで予定を動かす（PCのドラッグと同じ処理を使う） ──
+   バー・プールのカードを0.45秒押したままにすると持ち上がる。そのまま指を動かして、離した所に入れる。
+   押してすぐ指を動かした時は、ふつうのスクロール（予定表を横に送る・画面を上下に動かす） */
+const PD_HOLD_MS = 450, PD_SLOP = 10;
+let pdTouch = null;   // { el, id, from, x0, y0, x, y, timer, on, zone, ghost, tick }
+function pdFake(x, y, el){ return { clientX:x, clientY:y, currentTarget:el, relatedTarget:null, preventDefault(){}, dataTransfer:null }; }
+// 指が予定表の左右の外に出ても、高さが予定表の中なら予定表の端にあるものとして扱う（端で横に送れるように）
+function pdClampX(x, y){
+  const g = $('#planGantt'), wrap = g && g.parentNode; if(!wrap) return x;
+  const wr = wrap.getBoundingClientRect();
+  if(y < wr.top || y > wr.bottom) return x;
+  return Math.max(wr.left + 80, Math.min(wr.right - 3, x));
+}
+function pdZoneAt(x, y){
+  const el = document.elementFromPoint(x, y); if(!el) return null;
+  const tr = el.closest('#planTrash'); if(tr && !tr.hidden) return { kind:'trash', el:tr };
+  const pool = el.closest('#planPool, #planPoolOther'); if(pool) return { kind:'pool', el:pool };
+  const track = el.closest('.g-track'); if(track) return { kind:'track', el:track, mid:track.dataset.mid };
+  return null;
+}
+function pdLeaveZone(z){
+  if(!z) return;
+  const f = pdFake(0, 0, z.el);
+  if(z.kind==='track') planLeave(f); else if(z.kind==='trash') planTrashLeave(f); else planPoolLeave(f);
+}
+function pdMove(){
+  const t = pdTouch; if(!t || !t.on) return;
+  if(t.ghost){
+    const gw = t.ghost.offsetWidth;
+    t.ghost.style.left = Math.max(gw/2 + 6, Math.min(innerWidth - gw/2 - 6, t.x)) + 'px'; t.ghost.style.top = t.y + 'px';
+  }
+  const cx = pdClampX(t.x, t.y), z = pdZoneAt(cx, t.y);
+  if(!z || !t.zone || z.el !== t.zone.el){ pdLeaveZone(t.zone); t.zone = z; }
+  if(z){
+    const f = pdFake(cx, t.y, z.el);
+    if(z.kind==='track') planOver(f, z.mid); else if(z.kind==='trash') planTrashOver(f); else planPoolOver(f);
+  }
+  // 説明（何日に終わるか）は指で隠れないように指の上に出す
+  const tip = $('#planTip');
+  if(tip && !tip.hidden){ tip.style.top = Math.max(8, t.y - tip.offsetHeight - 70) + 'px'; }
+  // 画面の上下の端に近づけたら上下に送る（下のプール・ゴミ箱へ持って行ける）
+  if(t.y > innerHeight - 70) window.scrollBy(0, 14);
+  else if(t.y < 150) window.scrollBy(0, -14);
+}
+function pdStart(){
+  const t = pdTouch; if(!t) return;
+  if(!planEdit || !document.body.contains(t.el)){ pdTouch = null; return; }
+  t.on = true;
+  planDragStart(pdFake(t.x, t.y, t.el), t.id, t.from);
+  t.el.classList.add('pd-hold');
+  const o = store.orders.find(x=> x.id===t.id);
+  const g = document.createElement('div'); g.className = 'pd-ghost'; g.textContent = '✥ ' + (o ? o.partNo : '');
+  document.body.appendChild(g); t.ghost = g;
+  try{ if(navigator.vibrate) navigator.vibrate(30); }catch(e){}
+  t.tick = setInterval(pdMove, 60);   // 指を止めていても、端なら予定表を送り続ける
+  pdMove();
+}
+function pdFinish(drop){
+  const t = pdTouch; pdTouch = null; if(!t) return;
+  clearTimeout(t.timer);
+  if(!t.on) return;
+  clearInterval(t.tick);
+  if(t.ghost) t.ghost.remove();
+  t.el.classList.remove('pd-hold');
+  pdSuppressClick = performance.now();
+  const cx = pdClampX(t.x, t.y), z = drop ? pdZoneAt(cx, t.y) : null;
+  if(!z){ planDragEnd(); return; }
+  const f = pdFake(cx, t.y, z.el);
+  if(z.kind==='track') planDropTrack(f, z.mid);
+  else if(z.kind==='trash') planTrashDrop(f);
+  else if(t.from==='bar') planPoolDrop(f);
+  else planDragEnd();
+}
+let pdSuppressClick = 0;
+document.addEventListener('touchstart', e=>{
+  if(canDrag || !planEdit || e.touches.length !== 1) { if(pdTouch) pdFinish(false); return; }
+  const el = e.target.closest && e.target.closest('[data-pd]'); if(!el) return;
+  const p = e.touches[0];
+  pdTouch = { el, id:el.dataset.oid, from:el.dataset.pd, x0:p.clientX, y0:p.clientY, x:p.clientX, y:p.clientY, on:false, zone:null };
+  pdTouch.timer = setTimeout(pdStart, PD_HOLD_MS);
+}, { passive:true });
+document.addEventListener('touchmove', e=>{
+  const t = pdTouch; if(!t) return;
+  const p = e.touches[0]; t.x = p.clientX; t.y = p.clientY;
+  if(!t.on){
+    if(Math.abs(t.x - t.x0) > PD_SLOP || Math.abs(t.y - t.y0) > PD_SLOP){ clearTimeout(t.timer); pdTouch = null; }   // スクロール
+    return;
+  }
+  e.preventDefault();   // 持ち上げている間は画面をスクロールさせない
+  pdMove();
+}, { passive:false });
+document.addEventListener('touchend', ()=>{ if(pdTouch) pdFinish(true); });
+document.addEventListener('touchcancel', ()=>{ if(pdTouch) pdFinish(false); });
+// 長押しで動かした直後の「タップ」で注文の画面が開かないように
+document.addEventListener('click', e=>{ if(performance.now() - pdSuppressClick < 600 && e.target.closest && e.target.closest('[data-pd]')){ e.stopPropagation(); e.preventDefault(); } }, true);
+document.addEventListener('contextmenu', e=>{ if(pdTouch && e.target.closest && e.target.closest('[data-pd]')) e.preventDefault(); });
+
 /* ── 注文の追加・編集シート ── */
 function openOrderSheet(id){
   planWorkMemo = {};
@@ -7951,7 +8056,7 @@ function setupOverlayDismiss(){
 
 /* ===== INIT ===== */
 /* ===== 自動アップデート確認（古いキャッシュのまま使い続けるのを防ぐ） ===== */
-const APP_VERSION = '2026-06-28.115';
+const APP_VERSION = '2026-06-28.116';
 let updateLatest = null;
 function showVerStatus(latest, err){
   const el = $('#verLatest'); if(!el) return;
