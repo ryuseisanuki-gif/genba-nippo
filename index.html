@@ -878,11 +878,37 @@
   .unreg-card .mrow-ed + .od-del{margin-left:6px;}
   .ign-chip{display:inline-flex;align-items:center;gap:4px;background:var(--surface2);border-radius:7px;padding:2px 4px 2px 8px;font-family:var(--mono);font-size:11.5px;margin:2px;}
   .ign-chip button{border:none;background:#fff;border-radius:5px;padding:2px 6px;font-size:11px;font-weight:700;color:var(--blue);}
-  .plan-editbar{display:flex;align-items:center;gap:8px 10px;flex-wrap:wrap;border-radius:11px;padding:10px 13px;margin-bottom:11px;font-size:12.5px;font-weight:700;line-height:1.55;}
-  .plan-editbar span{flex:1;min-width:240px;}
-  .plan-editbar.view{background:var(--surface);border:1px solid var(--line);color:var(--ink2);}
-  .plan-editbar.edit{background:#fff7f0;border:2px solid var(--orange);color:var(--orange-d);}
-  .plan-editbar .ver-btn{padding:10px 16px;}
+  .plan-editbar{display:flex;align-items:center;gap:8px 10px;flex-wrap:wrap;border-radius:12px;padding:11px 14px;margin-bottom:11px;font-size:12.5px;font-weight:700;line-height:1.55;}
+  .plan-editbar .pe-msg{flex:1;min-width:240px;}
+  .plan-editbar .pe-pill{display:inline-block;border-radius:999px;padding:3px 11px;font-size:13px;font-weight:900;margin-right:8px;vertical-align:middle;}
+  /* ふだん（見るだけ）：灰色の「見るだけ」の印と、大きな緑の「編集する」 */
+  .plan-editbar.view{background:var(--surface);border:2px solid var(--line);color:var(--ink2);}
+  .plan-editbar.view .pe-pill{background:var(--surface2);color:var(--ink2);border:1px solid var(--line2);}
+  .plan-editbar .pe-go{padding:14px 24px;border-radius:12px;border:none;background:var(--run);color:#fff;font-family:var(--sans);
+    font-size:16px;font-weight:900;box-shadow:0 3px 0 var(--run-d);flex-shrink:0;cursor:pointer;}
+  .plan-editbar .pe-go:active{transform:translateY(2px);box-shadow:0 1px 0 var(--run-d);}
+  /* 編集中：オレンジの帯（スクロールしても上に残る）と、大きな「確定」 */
+  .plan-editbar.edit{background:var(--orange);border:2px solid var(--orange-d);color:#fff;position:sticky;top:var(--pe-top,96px);z-index:20;
+    box-shadow:0 4px 14px rgba(0,0,0,.18);}
+  .plan-editbar.edit .pe-pill{background:#fff;color:var(--orange-d);}
+  .plan-editbar.edit .pe-sub{display:block;font-size:12px;font-weight:700;opacity:.95;margin-top:2px;}
+  .plan-editbar .pe-cancel{padding:12px 16px;border-radius:12px;border:2px solid #fff;background:transparent;color:#fff;font-family:var(--sans);
+    font-size:14px;font-weight:800;flex-shrink:0;cursor:pointer;}
+  .plan-editbar .pe-ok{padding:14px 24px;border-radius:12px;border:2px solid #fff;background:var(--run);color:#fff;font-family:var(--sans);
+    font-size:16px;font-weight:900;box-shadow:0 3px 0 var(--run-d);flex-shrink:0;cursor:pointer;}
+  .plan-editbar .pe-ok:active{transform:translateY(2px);box-shadow:0 1px 0 var(--run-d);}
+  .plan-editbar .pe-end{padding:14px 22px;border-radius:12px;border:2px solid #fff;background:#fff;color:var(--orange-d);font-family:var(--sans);
+    font-size:15px;font-weight:900;flex-shrink:0;cursor:pointer;}
+  #page-plan.plan-editing .gantt-wrap{outline:3px solid var(--orange);outline-offset:2px;}
+  #page-plan.plan-editing .bulk-bar{top:var(--pe-bottom,128px);}
+  @media (max-width:600px){
+    .plan-editbar .pe-msg{min-width:100%;}
+    .plan-editbar .pe-go,.plan-editbar .pe-ok,.plan-editbar .pe-end{flex:1;}
+    .plan-editbar.edit{padding:9px 11px;gap:7px;}
+    .plan-editbar.edit .pe-sub,.plan-editbar .pe-long{display:none;}
+    .plan-editbar .pe-cancel{padding:11px 14px;}
+    .plan-editbar .pe-ok{padding:12px 16px;}
+  }
   .g-bar.locked{cursor:default;}
   .tab.editing{color:var(--orange);}
   .tab.editing .ic::after{content:'●';color:var(--orange);font-size:9px;vertical-align:top;margin-left:2px;}
@@ -6827,21 +6853,59 @@ function unregUnignore(partNo){
 }
 function setPlanMachine(id){ planMachine = id; renderPlan(); }
 /* 編集モード：ふだんは見るだけ。「編集する」→ 動かす → 「確定」で全端末に反映 */
+// 編集を始めた時の注文（表示用：この端末で変えた件数を数える。他の端末から届いた作業の進みは数えない）
+let planEditBase = new Map(), planEditAt = 0;
+function planOrderShape(o){ const c = Object.assign({}, o); ORDER_WORK_FIELDS.forEach(k=> delete c[k]); return canonJson(c); }
+function planEditSnapshot(){ planEditBase = new Map((store.orders||[]).map(o=> [o.id, planOrderShape(o)])); planEditAt = nowMs(); }
+function planMyChangeCount(){
+  let n = planDraftDel.size;
+  (store.orders||[]).forEach(o=>{
+    if(planDraftDel.has(o.id)) return;
+    if(planEditBase.has(o.id)){ if(planEditBase.get(o.id) !== planOrderShape(o)) n++; }
+    else if(lastSynced['orders/'+o.id] === undefined) n++;   // この端末で足した注文（他の端末から届いた新しい注文は数えない）
+  });
+  return n;
+}
 function renderPlanEditBar(){
   const bar = $('#planEditBar'); if(!bar) return;
   bar.className = 'plan-editbar ' + (planEdit ? 'edit' : 'view');
-  bar.innerHTML = planEdit
-    ? `<span>✎ <b>編集中</b>：変更はまだ他の端末やスマホに出ません。終わったら「確定」を押してください。</span>
-       <button class="btn-out" onclick="planCancelEdit()">✕ 取り消す</button>
-       <button class="ver-btn" onclick="planCommitEdit()">✓ 確定（全端末に反映）</button>`
-    : canPlanEdit()
-    ? `<span>予定表は見るだけです。並べ替え・追加・削除をするときは「編集する」を押してください。</span>
-       <button class="ver-btn" onclick="planStartEdit()">✎ 予定を編集する</button>`
-    : `<span>👀 この端末は予定を<b>見るだけ</b>です（予定を変えるのはパソコンと、予定を編集できる端末だけ）。</span>`;
-  const pg = $('#page-plan'); if(pg) pg.classList.toggle('plan-ro', !canPlanEdit());
+  if(planEdit){
+    const n = planMyChangeCount(), at = planEditAt ? new Date(planEditAt) : null;
+    const since = at ? `${at.getHours()}:${String(at.getMinutes()).padStart(2,'0')} から編集中` : '編集中';
+    bar.innerHTML = `<div class="pe-msg"><span class="pe-pill">✎ 編集中</span>${n ? `変更 <b>${n}件</b>（まだ他の端末に出ていません）` : 'まだ何も変えていません'}
+        <span class="pe-sub">${since}　${n ? '終わったら「確定」を押すと全端末に出ます。やめる時は「破棄」。' : '何も変えずにやめる時は「編集を終わる」。'}</span></div>`
+      + (n ? `<button class="pe-cancel" onclick="planCancelEdit()">✕ 破棄<span class="pe-long">して元に戻す</span></button>
+              <button class="pe-ok" onclick="planCommitEdit()">✓ 確定<span class="pe-long">して全端末に反映</span></button>`
+           : `<button class="pe-end" onclick="planEndNoChange()">編集を終わる</button>`);
+  } else if(canPlanEdit()){
+    bar.innerHTML = `<div class="pe-msg"><span class="pe-pill">🔒 見るだけ</span>今は予定は動きません。並べ替え・追加・削除をする時は「✎ 予定を編集する」を押してください。</div>
+       <button class="pe-go" onclick="planStartEdit()">✎ 予定を編集する</button>`;
+  } else {
+    bar.innerHTML = `<div class="pe-msg"><span class="pe-pill">👀 見るだけ</span>この端末は予定を見るだけです（予定を変えるのはパソコンと、予定を編集できる端末だけ）。</div>`;
+  }
+  const pg = $('#page-plan'); if(pg){ pg.classList.toggle('plan-ro', !canPlanEdit()); pg.classList.toggle('plan-editing', planEdit); }
+  if(planEdit) planStickyTop();
   const rn = $('#planRoleNow'); if(rn) rn.textContent = planRoleText();
   const tab = document.querySelector('.tab[data-tab=plan]');
   if(tab) tab.classList.toggle('editing', planEdit);
+}
+// 編集中の帯を、上に残る見出し・タブのすぐ下に止める
+function planStickyTop(){
+  let t = 0;
+  ['header', '.tabs'].forEach(q=>{
+    const el = document.querySelector(q); if(!el || !el.offsetHeight) return;
+    const cs = getComputedStyle(el);
+    if(cs.position === 'sticky' || cs.position === 'fixed') t = Math.max(t, (parseFloat(cs.top) || 0) + el.offsetHeight);
+  });
+  const bar = $('#planEditBar'); if(bar) bar.style.setProperty('--pe-top', (t + 6) + 'px');
+  // まとめて操作の帯（これも上に残る）は、編集中の帯の下に止める
+  const pg = $('#page-plan'); if(pg && bar && bar.offsetHeight) pg.style.setProperty('--pe-bottom', (t + 6 + bar.offsetHeight + 6) + 'px');
+}
+window.addEventListener('resize', ()=>{ if(planEdit) planStickyTop(); });
+// 何も変えていない時の「編集を終わる」：確定済みの内容を読み直して見るだけに戻る（何も送らない）
+async function planEndNoChange(){
+  if(planMyChangeCount()){ renderPlanEditBar(); return; }
+  await planDiscardEdit(true);
 }
 function planNeedEdit(){ toast(canPlanEdit() ? '変更するときは上の「✎ 予定を編集する」を押してください' : 'この端末は予定を見るだけです'); }
 /* 予定を編集できる端末：パソコン（?plan=pc）・予定を編集できるリンク（?plan=edit）で開いた端末。
@@ -6866,9 +6930,9 @@ function planRoleText(){
 }
 function planStartEdit(){
   if(!canPlanEdit()){ planNeedEdit(); return; }
-  planEdit = true; planDraftDel.clear();
+  planEdit = true; planDraftDel.clear(); planEditSnapshot();
   renderPlan();
-  toast('編集モードにしました。終わったら「確定」を押してください');
+  toast('編集中にしました。終わったら「✓ 確定して全端末に反映」を押してください');
 }
 // 作業中の在庫を受注に切り替えたら、その作業の記録の品番も受注の品番にする（記録の品番が在庫の名前のままの時だけ）
 function syncStockRecNames(){
@@ -6912,7 +6976,7 @@ function planIsDirty(){
   });
 }
 // 編集を破棄して、確定済みの内容に戻す（確認なし）
-async function planDiscardEdit(){
+async function planDiscardEdit(noChange){
   planEdit = false; planDraftDel.clear();
   if(!isDemo() && fbReady && db){
     try{   // 確定済みの内容をサーバーから取り直す
@@ -6927,7 +6991,7 @@ async function planDiscardEdit(){
     try{ const s = localStorage.getItem(PLAN_DEMO_KEY); store.orders = s ? JSON.parse(s) : []; }catch(e){}
   }
   dataVer++; save(); renderPlan(); refreshActiveViews();
-  toast('変更を取り消しました');
+  toast(noChange ? '編集を終わりました（予定は見るだけに戻りました）' : '変更を取り消しました');
 }
 // 編集中に画面を閉じようとしたら止める（確定していない変更が消えるため）
 window.addEventListener('beforeunload', e=>{ if(planIsDirty()){ e.preventDefault(); e.returnValue = ''; } });
@@ -7887,7 +7951,7 @@ function setupOverlayDismiss(){
 
 /* ===== INIT ===== */
 /* ===== 自動アップデート確認（古いキャッシュのまま使い続けるのを防ぐ） ===== */
-const APP_VERSION = '2026-06-28.114';
+const APP_VERSION = '2026-06-28.115';
 let updateLatest = null;
 function showVerStatus(latest, err){
   const el = $('#verLatest'); if(!el) return;
